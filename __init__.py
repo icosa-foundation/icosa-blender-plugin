@@ -2295,9 +2295,11 @@ class IcosaModel:
             if valid_formats:
                 break
 
+        # The gallery marks no .tilt as preferred if it shouldn't be downloaded, such as for "no derivatives" licenses
+        can_download_tilt = any(fmt["formatType"] == "TILT" for fmt in preferred_formats)
         self.tilt_urls = [
             fmt["root"]["url"] for fmt in preferred_formats + non_preferred_formats
-            if fmt["formatType"] == "TILT" and fmt.get("root")
+            if can_download_tilt and fmt["formatType"] == "TILT" and fmt.get("root")
         ]
         # The archive is slow and often unavailable, so only use it if there's nothing else
         self.tilt_urls.sort(key=lambda url: "web.archive.org" in url)
