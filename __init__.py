@@ -1511,6 +1511,26 @@ def build_search_request(query, curated, include_tiltbrush, face_count, category
     return final_query
 
 
+def set_page_urls(url, json_data):
+    """Set the links for the next and previous pages. This assumes page tokens are sequential integers"""
+    parsed_url = urllib.parse.urlparse(url)
+    query_params = urllib.parse.parse_qs(parsed_url.query)
+    page = int(query_params.pop('pageToken', ['1'])[0])
+    base_url = urllib.parse.urlunparse(
+        parsed_url._replace(query=urllib.parse.urlencode(query_params, doseq=True)))
+    next_page = json_data.get('nextPageToken')
+    icosa_api = get_icosa_props().icosa_api
+    icosa_api.next_results_url = f"{base_url}&pageToken={next_page}" if next_page else None
+    icosa_api.prev_results_url = f"{base_url}&pageToken={page - 1}" if page > 1 else None
+
+
+def load_page(url):
+    clear_search()
+    icosa_props = get_icosa_props()
+    is_collections = icosa_props.search_domain in ("COLLECTIONS", "OWN_COLLECTIONS")
+    icosa_props.icosa_api.search_cursor(url, parse_collection_results if is_collections else parse_results)
+
+
 def parse_results(r, *args, **kwargs):
 
     ongoingSearches.discard(r.url)
@@ -1551,22 +1571,7 @@ def parse_results(r, *args, **kwargs):
             requests_get(Utils.build_download_url(assetId), headers=api.headers, hooks={'response': set_download_size})
         """
 
-    if 'nextPageToken' in json_data and json_data['nextPageToken']:
-        current_url = r.url
-        # Parse the URL and remove the page_token parameter
-        parsed_url = urllib.parse.urlparse(current_url)
-        query_params = urllib.parse.parse_qs(parsed_url.query)
-        query_params.pop('pageToken', None)
-        url_without_page_token = urllib.parse.urlunparse(
-            parsed_url._replace(query=urllib.parse.urlencode(query_params, doseq=True)))
-        next_page = int(json_data['nextPageToken'])
-        icosa_props.icosa_api.next_results_url = f"{url_without_page_token}&pageToken={next_page}"
-        # This assumes page tokens are sequential integers
-        # Currently true, but might change in the future
-        icosa_props.icosa_api.prev_results_url = f"{url_without_page_token}&pageToken={next_page - 1}"
-    else:
-        icosa_props.icosa_api.next_results_url = None
-        icosa_props.icosa_api.prev_results_url = None
+    set_page_urls(r.url, json_data)
 
 
 def parse_collection_results(r, *args, **kwargs):
@@ -1604,20 +1609,7 @@ def parse_collection_results(r, *args, **kwargs):
                         'IMAGE'
                     )
 
-    # Handle pagination for collections
-    if 'nextPageToken' in json_data and json_data['nextPageToken']:
-        current_url = r.url
-        parsed_url = urllib.parse.urlparse(current_url)
-        query_params = urllib.parse.parse_qs(parsed_url.query)
-        query_params.pop('pageToken', None)
-        url_without_page_token = urllib.parse.urlunparse(
-            parsed_url._replace(query=urllib.parse.urlencode(query_params, doseq=True)))
-        next_page = int(json_data['nextPageToken'])
-        icosa_props.icosa_api.next_results_url = f"{url_without_page_token}&pageToken={next_page}"
-        icosa_props.icosa_api.prev_results_url = f"{url_without_page_token}&pageToken={next_page - 1}"
-    else:
-        icosa_props.icosa_api.next_results_url = None
-        icosa_props.icosa_api.prev_results_url = None
+    set_page_urls(r.url, json_data)
 
 
 def parse_collection_detail(r, *args, **kwargs):
@@ -2579,10 +2571,7 @@ class IcosaSearchNextResults(bpy.types.Operator):
     bl_options = {'INTERNAL'}
 
     def execute(self, context):
-        # prepare request for search
-        clear_search()
-        icosa_api = get_icosa_props().icosa_api
-        icosa_api.search_cursor(icosa_api.next_results_url, parse_results)
+        load_page(get_icosa_props().icosa_api.next_results_url)
         return {'FINISHED'}
 
 
@@ -2593,10 +2582,7 @@ class IcosaSearchPreviousResults(bpy.types.Operator):
     bl_options = {'INTERNAL'}
 
     def execute(self, context):
-        # prepare request for search
-        clear_search()
-        icosa_api = get_icosa_props().icosa_api
-        icosa_api.search_cursor(icosa_api.prev_results_url, parse_results)
+        load_page(get_icosa_props().icosa_api.prev_results_url)
         return {'FINISHED'}
 
 class IcosaBrowseCollection(bpy.types.Operator):
