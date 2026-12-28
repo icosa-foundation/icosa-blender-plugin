@@ -64,6 +64,13 @@ If this fits your usecase better, you can also select the "Import from url" opti
 
 <br>
 
+### Import the original Open Brush sketch
+
+Sketches with a `.tilt` file also have an **Import sketch (.tilt)** button. It imports the original strokes as meshes with Open Brush materials, for EEVEE. Your scene's lights and sky stay as they are. To see sketches in the results, tick **Open Brush Sketches** in **Search filters**.
+
+This needs two other add-ons: the [Open Brush Importer](https://github.com/icosa-foundation/blender-tilt-importer) and the [Open Brush Render Engine](https://github.com/andybak/open_brush_blender/tree/stroke-normals), which builds the brush meshes.
+
+<br>
 ## Open Brush material replacement (WORK IN PROGRESS)
 
 Open Brush/Tilt Brush sketches published on Icosa Gallery often make use of materials that do not map well to Blender PBR materials. We aim to provide close matches where possible - however currently this work is incomplete.

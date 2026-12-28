@@ -1094,6 +1094,7 @@ def draw_import_button(layout, model, context):
 
     import_ops = layout.row()
     icosa_props = get_icosa_props()
+    tilt_urls = getattr(model, "tilt_urls", [])
 
     # Only require login for user-specific assets (OWN or LIKED domains)
     requires_login = icosa_props.search_domain in ("OWN", "LIKED")
@@ -1112,7 +1113,19 @@ def draw_import_button(layout, model, context):
 
     download_icon = 'IMPORT' if import_ops.enabled else 'INFO'
     import_ops.scale_y = 2.0
-    import_ops.operator("wm.icosa_download", icon=download_icon, text=downloadlabel, translate=False, emboss=True).asset_id = model.asset_id
+    # Some sketches only have a .tilt file
+    if getattr(model, "has_model_format", True):
+        import_ops.operator("wm.icosa_download", icon=download_icon, text=downloadlabel, translate=False, emboss=True).asset_id = model.asset_id
+    elif not tilt_urls:
+        import_ops.label(text="This add-on can't import this asset", icon='INFO')
+
+    if tilt_urls:
+        tilt_row = layout.row()
+        tilt_row.scale_y = 2.0
+        tilt_row.enabled = import_ops.enabled and has_tilt_importer()
+        tilt_row.operator("wm.icosa_import_tilt", icon='GREASEPENCIL').asset_id = model.asset_id
+        if not has_tilt_importer():
+            layout.label(text="Needs the Open Brush Importer add-on", icon='INFO')
 
 
 def draw_add_to_collection_button(layout, model, context):
@@ -1394,6 +1407,31 @@ def swap_materials_from_library(imported_objects, asset_id):
 
 def import_model(model_path, asset_id, title):
     bpy.ops.wm.import_modal('INVOKE_DEFAULT', model_path=model_path, asset_id=asset_id, title=title)
+
+
+def has_tilt_importer():
+    return hasattr(bpy.types, "IMPORT_SCENE_OT_tilt")
+
+
+def download_tilt(urls, folder):
+    """Download a sketch from the first working url and return its path"""
+    error = None
+    for url in urls:
+        try:
+            r = requests_get(url, timeout=60)
+            r.raise_for_status()
+        except requests.RequestException as e:
+            error = e
+            continue
+        # Archived links can return a web page instead of the file
+        if not r.content.startswith((b"tilT", b"PK")):
+            error = f"{url} is not a sketch"
+            continue
+        path = os.path.join(folder, "sketch.tilt")
+        with open(path, "wb") as f:
+            f.write(r.content)
+        return path
+    raise OSError(f"Couldn't download the sketch: {error}")
 
 
 def build_search_request(query, curated, include_tiltbrush, face_count, category, sort_by):
@@ -2230,8 +2268,14 @@ class IcosaModel:
             if valid_formats:
                 break
 
+        self.tilt_urls = [
+            fmt["root"]["url"] for fmt in preferred_formats + non_preferred_formats
+            if fmt["formatType"] == "TILT" and fmt.get("root")
+        ]
+        self.has_model_format = bool(valid_formats)
+
         # Now pick the best format available based on role
-        best_format = valid_formats[0]
+        best_format = valid_formats[0] if valid_formats else {"root": {"url": None}}
 
         if "zip_archive_url" in best_format:
             # TODO Remove this kludge after https://github.com/icosa-foundation/icosa-gallery/issues/164 is resolved
@@ -2304,6 +2348,47 @@ class IcosaDownloadModel(bpy.types.Operator):
     def execute(self, context):
         icosa_api = context.window_manager.icosa_browser.icosa_api
         icosa_api.download_model(self.asset_id)
+        return {'FINISHED'}
+
+
+class IcosaImportTilt(bpy.types.Operator):
+    """Import the original sketch as meshes with Open Brush materials, using the Open Brush Importer add-on"""
+    bl_idname = "wm.icosa_import_tilt"
+    bl_label = "Import sketch (.tilt)"
+    bl_options = {'INTERNAL', 'UNDO'}
+
+    asset_id: bpy.props.StringProperty(name="assetId")
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == 'OBJECT' and has_tilt_importer()
+
+    def execute(self, context):
+        model = get_icosa_model(self.asset_id)
+        if model is None or not model.tilt_urls:
+            self.report({'ERROR'}, "This asset has no .tilt file")
+            return {'CANCELLED'}
+
+        # EEVEE has a different name before Blender 5.0
+        engines = bpy.ops.import_scene.tilt.get_rna_type().properties["render_engine"].enum_items
+        engine = next(e.identifier for e in engines if "EEVEE" in e.identifier)
+
+        folder = tempfile.mkdtemp(prefix="icosa_tilt_")
+        try:
+            path = download_tilt(model.tilt_urls, folder)
+            # Lights and sky would change the look of the scene the sketch is added to
+            result = bpy.ops.import_scene.tilt(
+                filepath=path, import_as='MESH', render_engine=engine, use_lights=False, use_sky=False)
+        except (OSError, RuntimeError) as e:  # Operators raise RuntimeError when they report an error
+            self.report({'ERROR'}, str(e).removeprefix("Error: ").strip())
+            return {'CANCELLED'}
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+        if 'FINISHED' not in result:
+            return {'CANCELLED'}
+        context.view_layer.objects.active.name = model.title
+        self.report({'INFO'}, f"Imported {model.title}")
         return {'FINISHED'}
 
 
@@ -3088,6 +3173,7 @@ classes = (
     ImportModalOperator,
     ViewOnIcosaGallery,
     IcosaDownloadModel,
+    IcosaImportTilt,
     IcosaLogger,
     ExportIcosa,
     )
