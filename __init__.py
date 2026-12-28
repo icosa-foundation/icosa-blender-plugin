@@ -1140,7 +1140,7 @@ def draw_tilt_import(layout, model, context, enabled):
         box.label(text="Sketch import options")
         context.window_manager.open_brush_tilt.draw_options(box, context)
     else:
-        layout.label(text="Needs the latest Open Brush Importer add-on", icon='INFO')
+        layout.label(text="Needs the latest Open Brush add-on", icon='INFO')
 
 
 def draw_add_to_collection_button(layout, model, context):
@@ -2375,7 +2375,7 @@ class IcosaDownloadModel(bpy.types.Operator):
 
 
 class IcosaImportTilt(bpy.types.Operator):
-    """Import the original sketch with the options below, using the Open Brush Importer add-on"""
+    """Import the original sketch with the options below, using the Open Brush add-on"""
     bl_idname = "wm.icosa_import_tilt"
     bl_label = "Import sketch (.tilt)"
     bl_options = {'INTERNAL', 'UNDO'}
