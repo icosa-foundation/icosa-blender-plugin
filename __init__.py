@@ -21,10 +21,12 @@ import functools
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import urllib
 import urllib.parse
 from uuid import UUID
@@ -1120,12 +1122,25 @@ def draw_import_button(layout, model, context):
         import_ops.label(text="This add-on can't import this asset", icon='INFO')
 
     if tilt_urls:
-        tilt_row = layout.row()
-        tilt_row.scale_y = 2.0
-        tilt_row.enabled = import_ops.enabled and has_tilt_importer()
-        tilt_row.operator("wm.icosa_import_tilt", icon='GREASEPENCIL').asset_id = model.asset_id
-        if not has_tilt_importer():
-            layout.label(text="Needs the Open Brush Importer add-on", icon='INFO')
+        draw_tilt_import(layout, model, context, import_ops.enabled)
+
+
+def draw_tilt_import(layout, model, context, enabled):
+    if tilt_import_progress is not None:
+        text, factor = tilt_import_progress
+        layout.progress(factor=factor, text=text)
+        layout.label(text="Press Esc to cancel")
+        return
+    row = layout.row()
+    row.scale_y = 2.0
+    row.enabled = enabled and has_tilt_importer()
+    row.operator("wm.icosa_import_tilt", icon='GREASEPENCIL').asset_id = model.asset_id
+    if has_tilt_importer():
+        box = layout.box().column()
+        box.label(text="Sketch import options")
+        context.window_manager.open_brush_tilt.draw_options(box, context)
+    else:
+        layout.label(text="Needs the latest Open Brush Importer add-on", icon='INFO')
 
 
 def draw_add_to_collection_button(layout, model, context):
@@ -1409,28 +1424,40 @@ def import_model(model_path, asset_id, title):
     bpy.ops.wm.import_modal('INVOKE_DEFAULT', model_path=model_path, asset_id=asset_id, title=title)
 
 
+# (text, fraction done) while a sketch is being imported
+tilt_import_progress = None
+
+
 def has_tilt_importer():
-    return hasattr(bpy.types, "IMPORT_SCENE_OT_tilt")
+    return hasattr(bpy.types.WindowManager, "open_brush_tilt")
 
 
-def download_tilt(urls, folder):
-    """Download a sketch from the first working url and return its path"""
+class DownloadCancelled(Exception):
+    pass
+
+
+def download_tilt(urls, path, on_progress=lambda done, total: None):
+    """Download a sketch from the first working url. on_progress can raise DownloadCancelled"""
     error = None
     for url in urls:
         try:
-            r = requests_get(url, timeout=60)
-            r.raise_for_status()
-        except requests.RequestException as e:
+            with requests_get(url, stream=True, timeout=30) as r:
+                r.raise_for_status()
+                total = int(r.headers.get("Content-Length") or 0)
+                done = 0
+                with open(path, "wb") as f:
+                    for chunk in r.iter_content(64 * 1024):
+                        # Archived links can return a web page instead of the file
+                        if not done and not chunk.startswith((b"tilT", b"PK")):
+                            raise ValueError(f"{url} is not a sketch")
+                        f.write(chunk)
+                        done += len(chunk)
+                        on_progress(done, total)
+            if done:
+                return
+            error = f"{url} is empty"
+        except (requests.RequestException, ValueError) as e:
             error = e
-            continue
-        # Archived links can return a web page instead of the file
-        if not r.content.startswith((b"tilT", b"PK")):
-            error = f"{url} is not a sketch"
-            continue
-        path = os.path.join(folder, "sketch.tilt")
-        with open(path, "wb") as f:
-            f.write(r.content)
-        return path
     raise OSError(f"Couldn't download the sketch: {error}")
 
 
@@ -2272,6 +2299,8 @@ class IcosaModel:
             fmt["root"]["url"] for fmt in preferred_formats + non_preferred_formats
             if fmt["formatType"] == "TILT" and fmt.get("root")
         ]
+        # The archive is slow and often unavailable, so only use it if there's nothing else
+        self.tilt_urls.sort(key=lambda url: "web.archive.org" in url)
         self.has_model_format = bool(valid_formats)
 
         # Now pick the best format available based on role
@@ -2352,7 +2381,7 @@ class IcosaDownloadModel(bpy.types.Operator):
 
 
 class IcosaImportTilt(bpy.types.Operator):
-    """Import the original sketch as meshes with Open Brush materials, using the Open Brush Importer add-on"""
+    """Import the original sketch with the options below, using the Open Brush Importer add-on"""
     bl_idname = "wm.icosa_import_tilt"
     bl_label = "Import sketch (.tilt)"
     bl_options = {'INTERNAL', 'UNDO'}
@@ -2361,35 +2390,132 @@ class IcosaImportTilt(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.mode == 'OBJECT' and has_tilt_importer()
+        return context.mode == 'OBJECT' and has_tilt_importer() and tilt_import_progress is None
 
-    def execute(self, context):
+    def start(self):
         model = get_icosa_model(self.asset_id)
         if model is None or not model.tilt_urls:
             self.report({'ERROR'}, "This asset has no .tilt file")
+            return False
+        self.urls = model.tilt_urls
+        self.folder = tempfile.mkdtemp(prefix="icosa_tilt_")
+        # The importer names the sketch after its file
+        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", model.title)[:60].strip(" .") or model.asset_id
+        self.path = os.path.join(self.folder, f"{name}.tilt")
+        return True
+
+    def execute(self, context):
+        """Import without progress, for scripts"""
+        if not self.start():
             return {'CANCELLED'}
-
-        # EEVEE has a different name before Blender 5.0
-        engines = bpy.ops.import_scene.tilt.get_rna_type().properties["render_engine"].enum_items
-        engine = next(e.identifier for e in engines if "EEVEE" in e.identifier)
-
-        folder = tempfile.mkdtemp(prefix="icosa_tilt_")
         try:
-            path = download_tilt(model.tilt_urls, folder)
-            # Lights and sky would change the look of the scene the sketch is added to
-            result = bpy.ops.import_scene.tilt(
-                filepath=path, import_as='MESH', render_engine=engine, use_lights=False, use_sky=False)
-        except (OSError, RuntimeError) as e:  # Operators raise RuntimeError when they report an error
-            self.report({'ERROR'}, str(e).removeprefix("Error: ").strip())
+            download_tilt(self.urls, self.path)
+            steps = context.window_manager.open_brush_tilt.import_steps(context, self.path)
+            while True:
+                next(steps)
+        except StopIteration as e:
+            report, message = e.value
+            self.report({report}, message)
+            return {'FINISHED'}
+        except (OSError, RuntimeError) as e:
+            self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
         finally:
-            shutil.rmtree(folder, ignore_errors=True)
+            shutil.rmtree(self.folder, ignore_errors=True)
 
-        if 'FINISHED' not in result:
+    def invoke(self, context, event):
+        if not self.start():
             return {'CANCELLED'}
-        context.view_layer.objects.active.name = model.title
-        self.report({'INFO'}, f"Imported {model.title}")
-        return {'FINISHED'}
+        self.steps = None
+        self.cancelled = False
+        self.error = None
+        self.downloaded = (0, 0)
+        self.thread = threading.Thread(target=self.download, daemon=True)
+        self.thread.start()
+        self.timer = context.window_manager.event_timer_add(0.05, window=context.window)
+        context.window_manager.modal_handler_add(self)
+        self.show_progress(context, "Downloading", 0)
+        return {'RUNNING_MODAL'}
+
+    def download(self):
+        """Runs in a thread, so it can't use bpy"""
+        def on_progress(done, total):
+            self.downloaded = done, total
+            if self.cancelled:
+                raise DownloadCancelled
+
+        try:
+            download_tilt(self.urls, self.path, on_progress)
+        except DownloadCancelled:
+            pass
+        except Exception as e:
+            self.error = str(e)
+        if self.cancelled:
+            shutil.rmtree(self.folder, ignore_errors=True)
+
+    def modal(self, context, event):
+        if event.type == 'ESC' and event.value == 'PRESS':
+            self.report({'INFO'}, "Import cancelled")
+            return self.stop(context, {'CANCELLED'})
+        if event.type != 'TIMER':
+            # Allow looking around, but not changing the scene
+            looking = event.type in {'MIDDLEMOUSE', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE', 'MOUSEMOVE'}
+            return {'PASS_THROUGH'} if looking else {'RUNNING_MODAL'}
+
+        if self.steps is None:
+            if self.thread.is_alive():
+                done, total = self.downloaded
+                size = f" {done / 1e6:.1f} MB" if done else ""
+                self.show_progress(context, f"Downloading{size}", done / total if total else 0)
+                return {'RUNNING_MODAL'}
+            if self.error:
+                self.report({'ERROR'}, self.error)
+                return self.stop(context, {'CANCELLED'})
+            self.steps = context.window_manager.open_brush_tilt.import_steps(context, self.path)
+            # Show this before reading the file, which can take a moment
+            self.show_progress(context, "Building brushes", 0)
+            return {'RUNNING_MODAL'}
+
+        try:
+            end = time.monotonic() + 0.1
+            while time.monotonic() < end:
+                factor = next(self.steps)
+            self.show_progress(context, f"Building brushes {factor:.0%}", factor)
+            return {'RUNNING_MODAL'}
+        except StopIteration as e:
+            report, message = e.value
+            self.report({report}, message)
+            return self.stop(context, {'FINISHED'})
+        except Exception as e:
+            if not isinstance(e, RuntimeError):
+                import traceback
+                traceback.print_exc()
+            self.report({'ERROR'}, str(e))
+            return self.stop(context, {'CANCELLED'})
+
+    def show_progress(self, context, text, factor):
+        global tilt_import_progress
+        tilt_import_progress = (text, factor)
+        self.redraw(context)
+
+    def stop(self, context, result):
+        global tilt_import_progress
+        tilt_import_progress = None
+        self.cancelled = True
+        if self.steps is not None:
+            self.steps.close()
+        # While it's running, the download thread removes the folder itself
+        if not self.thread.is_alive():
+            shutil.rmtree(self.folder, ignore_errors=True)
+        context.window_manager.event_timer_remove(self.timer)
+        self.redraw(context)
+        return result
+
+    def redraw(self, context):
+        for window in context.window_manager.windows:
+            for area in window.screen.areas:
+                if area.type == 'VIEW_3D':
+                    area.tag_redraw()
 
 
 class ViewOnIcosaGallery(bpy.types.Operator):

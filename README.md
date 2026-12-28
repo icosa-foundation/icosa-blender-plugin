@@ -66,9 +66,9 @@ If this fits your usecase better, you can also select the "Import from url" opti
 
 ### Import the original Open Brush sketch
 
-Sketches with a `.tilt` file also have an **Import sketch (.tilt)** button. It imports the original strokes as meshes with Open Brush materials, for EEVEE. Your scene's lights and sky stay as they are. To see sketches in the results, tick **Open Brush Sketches** in **Search filters**.
+Sketches with a `.tilt` file also have an **Import sketch (.tilt)** button. Choose Grease Pencil, Mesh or Curves, the render engine and what else to bring in under **Sketch import options**. By default it imports the strokes as meshes with Open Brush materials for EEVEE, and leaves your scene's lights and sky as they are. Press Esc to cancel. To see sketches in the results, tick **Open Brush Sketches** in **Search filters**.
 
-This needs two other add-ons: the [Open Brush Importer](https://github.com/icosa-foundation/blender-tilt-importer) and the [Open Brush Render Engine](https://github.com/andybak/open_brush_blender/tree/stroke-normals), which builds the brush meshes.
+This needs the [Open Brush Importer](https://github.com/icosa-foundation/blender-tilt-importer) add-on. Meshes also need the [Open Brush Render Engine](https://github.com/andybak/open_brush_blender/tree/stroke-normals) add-on.
 
 <br>
 ## Open Brush material replacement (WORK IN PROGRESS)
