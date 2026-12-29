@@ -18,7 +18,7 @@ and [Blender Plugin](https://github.com/sketchfab/blender-plugin) from [Sketchfa
 
 ## Installation
 
-To install the addon, just download the [latest release](https://github.com/icosa-foundation/icosa-blender-plugin/releases/latest), and install it as a regular blender addon (User Preferences -> Addons -> Install from file).
+Follow the [Open Brush for Blender guide](https://github.com/icosa-foundation/blender-open-brush#install). It installs this add-on along with the ones it uses for Open Brush sketches. You need Blender 4.5 or later for those, or 4.2 or later for this add-on alone.
 
 After installing the addon, two optional settings are available:
 
@@ -33,7 +33,7 @@ After installing the addon, two optional settings are available:
 
 After installation, the addon is available in the 3D view in the tab 'Icosa Gallery' in the Properties panel (shortcut **N**) for Blender 2.80+.
 
-Login (mandatory to import or export models) can be achieved by getting a device code and pasting it in the addon's login window. To do so, click on the **Login** button, and follow the instructions:
+You need to log in to upload, and to see your own models and likes. You can search and import everything else without logging in. Login can be achieved by getting a device code and pasting it in the addon's login window. To do so, click on the **Login** button, and follow the instructions:
 
 [//]: # (<p align="center"><img style="max-width:100%" src="https://user-images.githubusercontent.com/52042414/158475448-e229e9b3-309f-4701-bcf5-c134f6752ce5.jpg"></p>)
 
@@ -45,7 +45,7 @@ Please note that your login credentials are stored in a temporary file on your l
 
 ## Import a model from Icosa Gallery
 
-Once logged in, you should be able to easily import any downloadable model from Icosa Gallery. 
+You can import any downloadable model from Icosa Gallery. 
 
 [//]: # (<p align="center"><img style="max-width:100%" src="https://user-images.githubusercontent.com/52042414/158475452-3bce2d73-5e46-4ce9-a4fc-f6a6a7e1904c.jpg"></p>)
 
@@ -68,9 +68,10 @@ If this fits your usecase better, you can also select the "Import from url" opti
 
 Sketches with a `.tilt` file also have an **Import sketch (.tilt)** button. Choose Grease Pencil, Mesh or Curves, the render engine and what else to bring in under **Sketch import options**. By default it imports the strokes as meshes with Open Brush materials for EEVEE, and leaves your scene's lights and sky as they are. Press Esc to cancel. To see sketches in the results, tick **Open Brush Sketches** in **Search filters**.
 
-This needs the [Open Brush](https://github.com/icosa-foundation/blender-open-brush) add-on. Meshes also need the [Open Brush Render Engine](https://github.com/andybak/open_brush_blender/tree/stroke-normals) add-on.
+This needs the Open Brush add-on. Meshes also need the Open Brush Render Engine add-on. See [how to install them](https://github.com/icosa-foundation/blender-open-brush#install).
 
 <br>
+
 ## Open Brush material replacement (WORK IN PROGRESS)
 
 Open Brush/Tilt Brush sketches published on Icosa Gallery often make use of materials that do not map well to Blender PBR materials. We aim to provide close matches where possible - however currently this work is incomplete.
