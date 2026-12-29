@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "icosa_gallery_addon"
-version = "0.0.1"
+version = "0.1.0"
 name = "Icosa Gallery Add-on"
 tagline = "Browse, download from and publish to the Icosa 3D models Gallery"
 maintainer = "Icosa Foundation"
@@ -52,6 +52,9 @@ license = [
 network = "Rather obviously needed to reach the Icosa server"
 files = "Loading, saving and caching of 3d files"
 # clipboard = "Copy and paste bone transforms"
+
+[build]
+paths_exclude_pattern = ["__pycache__/", "/.git*", "/*.zip", "/docs/", "/pack_for_export.py", "/batch_convert_*", "/CLAUDE.md", "/*.blend[0-9]"]
 
 # # Optional: advanced build settings.
 # # https://docs.blender.org/manual/en/dev/advanced/extensions/command_line_arguments.html#command-line-args-extension-build

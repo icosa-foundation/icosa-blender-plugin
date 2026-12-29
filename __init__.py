@@ -47,7 +47,7 @@ bl_info = {
     'author': 'Icosa Foundation',
     'license': 'SPDX:GPL-3.0-or-later',
     'deps': '',
-    'version': (0, 0, 1),
+    'version': (0, 1, 0),
     "blender": (4, 2, 0),
     'location': 'View3D > Tools > Icosa Gallery',
     'warning': '',
@@ -1140,7 +1140,9 @@ def draw_tilt_import(layout, model, context, enabled):
         box.label(text="Sketch import options")
         context.window_manager.open_brush_tilt.draw_options(box, context)
     else:
-        layout.label(text="Needs the latest Open Brush add-on", icon='INFO')
+        layout.label(text="Needs the Open Brush add-on", icon='INFO')
+        layout.operator("wm.url_open", text="How to Install", icon='URL').url = \
+            "https://github.com/icosa-foundation/blender-open-brush#install"
 
 
 def draw_add_to_collection_button(layout, model, context):
